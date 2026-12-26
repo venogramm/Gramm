@@ -1,0 +1,17 @@
+name: Feature Request / Предложение
+description: Suggest an improvement for Gramm / Предложите улучшение для Gramm
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Need / Какую задачу это решает?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / Предлагаемое решение
+    validations:
+      required: true

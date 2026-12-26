@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Botanical grain / whole-food silhouette -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E5EAF2"
+        android:strokeWidth="4.6"
+        android:strokeLineJoin="round"
+        android:pathData="M54,26 C69,36 72,62 54,82 C36,62 39,36 54,26 Z"/>
+    <!-- Central metric precision axis -->
+    <path android:strokeColor="#94A3B8" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M54,32 L54,76"/>
+    <!-- Horizontal gram measurement graduations -->
+    <path android:strokeColor="#D4A76A" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M45,46 L63,46"/>
+    <path android:strokeColor="#94A3B8" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M48,55 L60,55"/>
+    <path android:strokeColor="#94A3B8" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M50,64 L58,64"/>
+</vector>

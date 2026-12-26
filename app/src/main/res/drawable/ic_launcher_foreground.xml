@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Precision metric arc with subtle graduation ticks -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8FA3BF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,28 A26,26 0 1,1 31,66"/>
+    <!-- Calibrated metric ticks at 12, 3, 6 o'clock -->
+    <path android:strokeColor="#CBD5E1" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M54,22 L54,28"/>
+    <path android:strokeColor="#CBD5E1" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M80,54 L86,54"/>
+    <path android:strokeColor="#CBD5E1" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M54,80 L54,86"/>
+    <!-- Architectural 'G' crossbar & inner balance ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F1F5F9"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:pathData="M68,42 A18,18 0 1,0 72,54 L56,54"/>
+    <!-- Core gram dot -->
+    <path android:fillColor="#D4A76A" android:pathData="M54,50.5 A3.5,3.5 0 1,1 53.99,50.5 Z"/>
+</vector>

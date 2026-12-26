@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Pure geometric G stroke -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F6F9"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="round"
+        android:pathData="M71,40 A22,22 0 1,0 76,54 L54,54"/>
+    <!-- Minimal gram indicator dot -->
+    <path android:fillColor="#8FA3BF" android:pathData="M76,68 A4,4 0 1,1 75.99,68 Z"/>
+</vector>

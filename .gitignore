@@ -1,0 +1,34 @@
+# Local & IDE files
+*.iml
+.gradle/
+.kotlin/
+/.idea/
+.DS_Store
+Thumbs.db
+local.properties
+
+# Build outputs & binaries
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing keys, keystores & secrets (NEVER commit!)
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+release-signing/
+.env
+.env.*
+!.env.example
+!keystore.properties.example
