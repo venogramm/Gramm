@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class RemoteFoodResult(
@@ -32,15 +33,17 @@ data class RemoteFoodResult(
 interface ExternalFoodSource {
     val sourceName: String
     suspend fun lookupByBarcode(barcode: String): Result<RemoteFoodResult?>
-    suspend fun search(query: String, limit: Int = 20): Result<List<RemoteFoodResult>>
+    suspend fun search(query: String, limit: Int = 20, page: Int = 1): Result<List<RemoteFoodResult>>
 }
 
 /**
- * Real Open Food Facts API v2 client (ODbL open license).
- * - Uses `/api/v2/product/{barcode}.json` with explicit field projection and GTIN normalization.
- * - Uses `/api/v2/search` for text queries with Russian name prioritization (`product_name_ru`).
- * - Explicitly omits missing micronutrients (UNKNOWN) rather than fabricating zero values.
- * - Respects per-100g / per-100ml units cleanly.
+ * Open Food Facts API v2 client (ODbL 1.0 open license).
+ * Post-Beta upgrades:
+ * - Prioritizes `ru.openfoodfacts.org` (Russian retail catalog & product names) with automatic
+ *   fallback to `world.openfoodfacts.org`.
+ * - Supports paginated search (`page`), in-memory TTL cache (5 minutes), and rate-limit (`429`) handling.
+ * - Explicitly omits missing micronutrients (`UNKNOWN`) rather than fabricating zero values.
+ * - Ranks Russian-market matches (`product_name_ru`, Cyrillic text, `en:russia` country tag) first.
  */
 class OpenFoodFactsClient(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -49,9 +52,14 @@ class OpenFoodFactsClient(
         .build()
 ) : ExternalFoodSource {
 
-    override val sourceName: String = "Open Food Facts (API v2)"
+    override val sourceName: String = "Open Food Facts RU/World (API v2)"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private data class CachedEntry<T>(val value: T, val expiresAtMs: Long)
+
+    private val searchCache = ConcurrentHashMap<String, CachedEntry<List<RemoteFoodResult>>>()
+    private val barcodeCache = ConcurrentHashMap<String, CachedEntry<RemoteFoodResult?>>()
 
     override suspend fun lookupByBarcode(barcode: String): Result<RemoteFoodResult?> =
         withContext(Dispatchers.IO) {
@@ -60,50 +68,116 @@ class OpenFoodFactsClient(
                 val candidates = normalized?.lookupCandidates ?: listOf(barcode.trim()).filter { it.isNotEmpty() }
                 if (candidates.isEmpty()) return@runCatching null
 
+                val now = System.currentTimeMillis()
                 for (candidate in candidates) {
-                    val url = "https://world.openfoodfacts.org/api/v2/product/$candidate.json?fields=$PRODUCT_FIELDS"
-                    val request = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", USER_AGENT)
-                        .get()
-                        .build()
-                    httpClient.newCall(request).execute().use { response ->
-                        if (response.code == 404) return@use
-                        if (!response.isSuccessful) error("HTTP ${response.code}")
-                        val body = response.body?.string().orEmpty()
-                        val root = json.parseToJsonElement(body).jsonObject
-                        val status = root["status"]?.jsonPrimitive?.intOrNull ?: 0
-                        if (status != 1) return@use
-                        val product = root["product"]?.jsonObject ?: return@use
-                        val parsed = parseProduct(product, candidate)
-                        if (parsed != null) return@runCatching parsed
+                    val cached = barcodeCache[candidate]
+                    if (cached != null && cached.expiresAtMs > now) {
+                        return@runCatching cached.value
                     }
                 }
+
+                for (candidate in candidates) {
+                    // Prioritize RU mirror first, then global mirror
+                    for (host in listOf(HOST_RU, HOST_WORLD)) {
+                        val url = "https://$host/api/v2/product/$candidate.json?fields=$PRODUCT_FIELDS"
+                        val request = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", USER_AGENT)
+                            .get()
+                            .build()
+                        val outcome = runCatching {
+                            httpClient.newCall(request).execute().use { response ->
+                                if (response.code == 404) return@use null
+                                if (response.code == 429) error("RATE_LIMITED")
+                                if (!response.isSuccessful) error("HTTP ${response.code}")
+                                val body = response.body?.string().orEmpty()
+                                val root = json.parseToJsonElement(body).jsonObject
+                                val status = root["status"]?.jsonPrimitive?.intOrNull ?: 0
+                                if (status != 1) return@use null
+                                val product = root["product"]?.jsonObject ?: return@use null
+                                parseProduct(product, candidate)
+                            }
+                        }
+                        val parsed = outcome.getOrNull()
+                        if (parsed != null) {
+                            barcodeCache[candidate] = CachedEntry(parsed, now + CACHE_TTL_MS)
+                            return@runCatching parsed
+                        }
+                        if (outcome.exceptionOrNull()?.message == "RATE_LIMITED") {
+                            throw outcome.exceptionOrNull()!!
+                        }
+                    }
+                }
+                barcodeCache[candidates.first()] = CachedEntry(null, now + CACHE_TTL_MS)
                 null
             }
         }
 
-    override suspend fun search(query: String, limit: Int): Result<List<RemoteFoodResult>> =
+    override suspend fun search(query: String, limit: Int, page: Int): Result<List<RemoteFoodResult>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-                val url = "https://world.openfoodfacts.org/api/v2/search?search_terms=$encoded&fields=$PRODUCT_FIELDS&page_size=$limit"
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", USER_AGENT)
-                    .get()
-                    .build()
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("HTTP ${response.code}")
-                    val body = response.body?.string().orEmpty()
-                    val root = json.parseToJsonElement(body).jsonObject
-                    val products = root["products"]?.jsonArray ?: return@runCatching emptyList()
-                    products.mapNotNull { el ->
-                        runCatching { parseProduct(el.jsonObject, null) }.getOrNull()
+                val clean = query.trim()
+                if (clean.length < 2) return@runCatching emptyList()
+                val safePage = page.coerceAtLeast(1)
+                val safeLimit = limit.coerceIn(5, 40)
+                val cacheKey = "${clean.lowercase()}|$safeLimit|$safePage"
+                val now = System.currentTimeMillis()
+                searchCache[cacheKey]?.takeIf { it.expiresAtMs > now }?.let {
+                    return@runCatching it.value
+                }
+
+                val encoded = URLEncoder.encode(clean, "UTF-8")
+                val hasCyrillic = clean.any { it in '\u0400'..'\u04FF' }
+
+                // 1. Primary: Russian Open Food Facts endpoint with Russia country filter for RU market relevance
+                val ruUrl = buildString {
+                    append("https://$HOST_RU/api/v2/search?search_terms=$encoded")
+                    append("&fields=$PRODUCT_FIELDS&page_size=$safeLimit&page=$safePage&sort_by=unique_scans_n")
+                    if (hasCyrillic) {
+                        append("&countries_tags_en=russia")
                     }
                 }
+
+                var results = executeSearchRequest(ruUrl)
+
+                // 2. Fallback to broader RU/World search if RU-filtered returned too few hits
+                if (results.size < 4 && safePage == 1) {
+                    val worldUrl = "https://$HOST_WORLD/api/v2/search?search_terms=$encoded&fields=$PRODUCT_FIELDS&page_size=$safeLimit&page=$safePage&sort_by=unique_scans_n"
+                    val fallback = runCatching { executeSearchRequest(worldUrl) }.getOrDefault(emptyList())
+                    val seen = results.mapTo(mutableSetOf()) { it.barcode ?: it.food.nameRu.lowercase() }
+                    results = results + fallback.filter { (it.barcode ?: it.food.nameRu.lowercase()) !in seen }
+                }
+
+                // Rank Russian-named & higher-completeness items first
+                val ranked = results.sortedWith(
+                    compareByDescending<RemoteFoodResult> { item ->
+                        val hasRuName = item.food.nameRu.any { it in '\u0400'..'\u04FF' }
+                        if (hasRuName) 1 else 0
+                    }.thenByDescending { it.food.completenessScore }
+                )
+
+                searchCache[cacheKey] = CachedEntry(ranked, now + CACHE_TTL_MS)
+                ranked
             }
         }
+
+    private fun executeSearchRequest(url: String): List<RemoteFoodResult> {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .build()
+        return httpClient.newCall(request).execute().use { response ->
+            if (response.code == 429) error("RATE_LIMITED")
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            val body = response.body?.string().orEmpty()
+            val root = json.parseToJsonElement(body).jsonObject
+            val products = root["products"]?.jsonArray ?: return emptyList()
+            products.mapNotNull { el ->
+                runCatching { parseProduct(el.jsonObject, null) }.getOrNull()
+            }
+        }
+    }
 
     private fun parseProduct(product: JsonObject, fallbackBarcode: String?): RemoteFoodResult? {
         val nameRu = product["product_name_ru"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
@@ -187,7 +261,7 @@ class OpenFoodFactsClient(
             defaultUnit = unit,
             isAlreadyCooked = true,
             source = FoodSource.OPEN_FOOD_FACTS,
-            sourceReference = "Open Food Facts API v2 (ODbL)",
+            sourceReference = "Open Food Facts RU (ODbL)",
             completenessScore = completeness,
             confidenceScore = 0.80f
         )
@@ -196,8 +270,11 @@ class OpenFoodFactsClient(
     }
 
     companion object {
-        private const val USER_AGENT = "GrammAndroid/0.1.0-beta.1 (https://github.com/venogramm/gramm; nutrition-tracker)"
+        private const val HOST_RU = "ru.openfoodfacts.org"
+        private const val HOST_WORLD = "world.openfoodfacts.org"
+        private const val CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val USER_AGENT = "GrammAndroid/0.1.0-beta.2 (https://github.com/venogramm/gramm; nutrition-tracker)"
         private const val PRODUCT_FIELDS =
-            "code,product_name,product_name_ru,product_name_en,brands,nutriments,completeness,nutrition_data_per,serving_quantity"
+            "code,product_name,product_name_ru,product_name_en,brands,nutriments,completeness,nutrition_data_per,serving_quantity,countries_tags"
     }
 }

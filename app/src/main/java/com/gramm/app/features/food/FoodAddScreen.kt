@@ -20,6 +20,8 @@ import com.gramm.app.R
 import com.gramm.app.data.local.entity.FoodEntity
 import com.gramm.app.domain.calculator.CookingWeightCalculator
 import com.gramm.app.domain.calculator.SaltSodiumConverter
+import com.gramm.app.core.locale.AppLocaleManager
+import com.gramm.app.domain.model.FoodSource
 import com.gramm.app.domain.model.PreparationState
 import com.gramm.app.presentation.components.GrammSurfaceCard
 import com.gramm.app.presentation.viewmodel.GrammViewModel
@@ -52,7 +54,9 @@ fun FoodAddScreen(
     val searchHistory by viewModel.searchHistory.collectAsState()
     val recipes by viewModel.recipes.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
-    val isRussian = Locale.getDefault().language == "ru" || settings.languageTag == "ru"
+    val canLoadMoreOnline by viewModel.canLoadMoreOnline.collectAsState()
+    val isRussian = AppLocaleManager.isRussianActive(settings.languageTag)
+    var sourceFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Local, 2=Custom, 3=Online
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var foodToLog by remember { mutableStateOf<FoodEntity?>(null) }
@@ -202,9 +206,34 @@ fun FoodAddScreen(
                             )
                         }
 
-                        val combined = remember(localResults, onlineResults, searchQuery) {
-                            if (searchQuery.isBlank()) localResults
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            listOf(
+                                0 to R.string.food_filter_all,
+                                1 to R.string.food_filter_local,
+                                2 to R.string.food_filter_custom,
+                                3 to R.string.food_filter_online
+                            ).forEach { (idx, labelRes) ->
+                                FilterChip(
+                                    selected = sourceFilter == idx,
+                                    onClick = { sourceFilter = idx },
+                                    label = { Text(stringResource(labelRes)) }
+                                )
+                            }
+                        }
+
+                        val combined = remember(localResults, onlineResults, searchQuery, sourceFilter) {
+                            val base = if (searchQuery.isBlank()) localResults
                             else (localResults + onlineResults).distinctBy { it.id }
+                            when (sourceFilter) {
+                                1 -> base.filter { it.source == FoodSource.GRAMM_CURATED }
+                                2 -> base.filter { it.source == FoodSource.USER_CUSTOM || it.source == FoodSource.USER_RECIPE }
+                                3 -> base.filter { it.source == FoodSource.OPEN_FOOD_FACTS }
+                                else -> base
+                            }
                         }
 
                         if (combined.isEmpty() && searchQuery.isNotBlank()) {
@@ -229,6 +258,20 @@ fun FoodAddScreen(
                                         onToggleFavorite = { viewModel.toggleFavorite(food.id) },
                                         onClick = { foodToLog = food }
                                     )
+                                }
+                                if (canLoadMoreOnline && searchQuery.length >= 2) {
+                                    item(key = "load_more_online") {
+                                        OutlinedButton(
+                                            onClick = { viewModel.runOnlineFoodSearch(loadMore = true) },
+                                            enabled = !isOnlineSearching,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                if (isOnlineSearching) stringResource(R.string.food_online_searching)
+                                                else stringResource(R.string.food_online_load_more)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -387,8 +430,13 @@ fun FoodAddScreen(
     }
 
     foodToLog?.let { food ->
+        var fiberPer100g by remember(food.id) { mutableStateOf<Double?>(null) }
+        LaunchedEffect(food.id) {
+            fiberPer100g = viewModel.getFoodFiberPer100g(food.id)
+        }
         FoodLogBottomSheet(
             food = food,
+            fiberPer100g = fiberPer100g,
             isRussian = isRussian,
             onDismiss = { foodToLog = null },
             onConfirm = { grams, prep, customYield ->
@@ -463,6 +511,7 @@ private fun FoodRowItem(
 @Composable
 fun FoodLogBottomSheet(
     food: FoodEntity,
+    fiberPer100g: Double? = null,
     isRussian: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (Double, PreparationState, Double?) -> Unit
@@ -561,10 +610,15 @@ fun FoodLogBottomSheet(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
+                val fiberStr = fiberPer100g?.let { f100 ->
+                    val effFactor = if (food.isAlreadyCooked) grams / 100.0 else (grams / yieldFactor.coerceAtLeast(0.1)) / 100.0
+                    "  •  ${stringResource(R.string.macro_fiber)}: ${String.format(Locale.US, "%.1f", (f100 * effFactor).coerceAtLeast(0.0))} $unitG"
+                }.orEmpty()
                 Text(
                     "${stringResource(R.string.macro_protein)}: ${String.format(Locale.US, "%.1f", preview.protein)} $unitG  •  " +
                         "${stringResource(R.string.macro_fat)}: ${String.format(Locale.US, "%.1f", preview.fat)} $unitG  •  " +
-                        "${stringResource(R.string.macro_carbs)}: ${String.format(Locale.US, "%.1f", preview.carbs)} $unitG",
+                        "${stringResource(R.string.macro_carbs)}: ${String.format(Locale.US, "%.1f", preview.carbs)} $unitG" +
+                        fiberStr,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }

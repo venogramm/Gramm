@@ -1,6 +1,8 @@
 package com.gramm.app.worker
 
+import android.Manifest
 import android.app.AlarmManager
+import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
@@ -43,6 +45,7 @@ class NotificationDeliveryRobolectricTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        Shadows.shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         db = Room.inMemoryDatabaseBuilder(context, GrammDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -158,5 +161,24 @@ class NotificationDeliveryRobolectricTest {
         assertEquals(4, IndicatorStyle.entries.size)
         assertEquals(6, AppIconVariant.entries.size)
         assertEquals(6, AppIconVariant.entries.map { it.aliasClassName }.toSet().size)
+    }
+
+    @Test
+    fun `revoked notification permission prevents scheduling alarms`() = runBlocking {
+        Shadows.shadowOf(context as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        db.profileAndSettingsDao().upsertGoals(NutritionGoalsEntity(id = 1, waterGoalMl = 2000))
+        db.profileAndSettingsDao().upsertAppSettings(
+            AppSettingsEntity(
+                id = 1,
+                notificationsMasterEnabled = true,
+                waterRemindersEnabled = true,
+                mealRemindersEnabled = true
+            )
+        )
+        val morningMs = ZonedDateTime.of(LocalDate.now(), LocalTime.of(9, 0), ZoneId.systemDefault())
+            .toInstant().toEpochMilli()
+        ReminderNotificationHelper.rescheduleAll(context, db, nowEpochMs = morningMs)
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        assertEquals(0, Shadows.shadowOf(am).scheduledAlarms.size)
     }
 }

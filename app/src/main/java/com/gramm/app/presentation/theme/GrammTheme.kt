@@ -48,6 +48,105 @@ object GrammFontScale {
     }
 }
 
+/**
+ * Pure, testable palette resolver used by GrammTheme to guarantee crisp contrast
+ * across every ThemePreset (including SILVER) in Light, Dark, and OLED modes.
+ */
+object GrammThemePaletteResolver {
+    fun buildColorScheme(
+        preset: ThemePreset,
+        useDark: Boolean,
+        isOled: Boolean,
+        highContrast: Boolean,
+        customBackgroundHex: Long? = null,
+        customSurfaceHex: Long? = null
+    ): ColorScheme {
+        return if (useDark) {
+            val primary = Color(preset.primaryHex)
+            val secondary = Color(preset.secondaryHex)
+            val bg = when {
+                isOled -> Color.Black
+                customBackgroundHex != null -> Color(customBackgroundHex)
+                else -> Color(preset.darkBgHex)
+            }
+            val surface = when {
+                isOled -> Color(0xFF0E1015)
+                customSurfaceHex != null -> Color(customSurfaceHex)
+                else -> Color(preset.darkSurfaceHex)
+            }
+            val surfaceVariant = if (isOled) {
+                Color(0xFF191D26)
+            } else {
+                lerp(surface, Color.White, 0.085f)
+            }
+            val outlineBase = Color(preset.darkOutlineHex)
+            val outline = if (highContrast) lerp(outlineBase, Color.White, 0.28f) else outlineBase
+            val onPrimary = if (primary.luminance() > 0.36f) Color(0xFF0E1117) else Color(0xFFF6F8FA)
+            val onSecondary = if (secondary.luminance() > 0.36f) Color(0xFF0E1117) else Color(0xFFF6F8FA)
+
+            darkColorScheme(
+                primary = primary,
+                onPrimary = onPrimary,
+                primaryContainer = primary.copy(alpha = 0.22f),
+                onPrimaryContainer = lerp(primary, Color.White, 0.72f),
+                secondary = secondary,
+                onSecondary = onSecondary,
+                secondaryContainer = secondary.copy(alpha = 0.22f),
+                onSecondaryContainer = lerp(secondary, Color.White, 0.72f),
+                tertiary = Color(0xFFC8A36A),
+                onTertiary = Color(0xFF14110B),
+                background = bg,
+                onBackground = if (highContrast) Color.White else Color(0xFFF0F3F7),
+                surface = surface,
+                onSurface = if (highContrast) Color.White else Color(0xFFF0F3F7),
+                surfaceVariant = surfaceVariant,
+                onSurfaceVariant = if (highContrast) Color(0xFFD6DCE6) else Color(0xFFA6B0BF),
+                outline = outline,
+                outlineVariant = lerp(surface, outline, 0.55f),
+                error = Color(0xFFE5737B),
+                onError = Color(0xFF1A0A0C),
+                errorContainer = Color(0xFF3E1E23),
+                onErrorContainer = Color(0xFFF8C6CB)
+            )
+        } else {
+            val primary = Color(preset.lightPrimaryHex)
+            val secondary = Color(preset.lightSecondaryHex)
+            val bg = customBackgroundHex?.let { Color(it) } ?: Color(preset.lightBgHex)
+            val surface = customSurfaceHex?.let { Color(it) } ?: Color(preset.lightSurfaceHex)
+            val surfaceVariant = lerp(bg, Color(0xFF1A202C), 0.065f)
+            val outlineBase = Color(preset.lightOutlineHex)
+            val outline = if (highContrast) lerp(outlineBase, Color.Black, 0.42f) else outlineBase
+            val onPrimary = if (primary.luminance() > 0.52f) Color(0xFF111419) else Color.White
+            val onSecondary = if (secondary.luminance() > 0.52f) Color(0xFF111419) else Color.White
+
+            lightColorScheme(
+                primary = primary,
+                onPrimary = onPrimary,
+                primaryContainer = primary.copy(alpha = 0.13f),
+                onPrimaryContainer = lerp(primary, Color.Black, 0.35f),
+                secondary = secondary,
+                onSecondary = onSecondary,
+                secondaryContainer = secondary.copy(alpha = 0.13f),
+                onSecondaryContainer = lerp(secondary, Color.Black, 0.35f),
+                tertiary = Color(0xFF96703B),
+                onTertiary = Color.White,
+                background = bg,
+                onBackground = if (highContrast) Color.Black else Color(0xFF141820),
+                surface = surface,
+                onSurface = if (highContrast) Color.Black else Color(0xFF141820),
+                surfaceVariant = surfaceVariant,
+                onSurfaceVariant = if (highContrast) Color(0xFF232934) else Color(0xFF4B5565),
+                outline = outline,
+                outlineVariant = lerp(bg, outline, 0.50f),
+                error = Color(0xFFC04250),
+                onError = Color.White,
+                errorContainer = Color(0xFFFCE8EA),
+                onErrorContainer = Color(0xFF6B1E27)
+            )
+        }
+    }
+}
+
 data class GrammDesignTokens(
     val cornerRadius: Dp = 20.dp,
     val cardPadding: Dp = 16.dp,
@@ -60,6 +159,7 @@ data class GrammDesignTokens(
     val proteinColor: Color = Color(0xFF94A3B8),
     val fatColor: Color = Color(0xFFC29B62),
     val carbsColor: Color = Color(0xFF6488B8),
+    val fiberColor: Color = Color(0xFF6FA88D),
     val waterColor: Color = Color(0xFF5698B8),
     val saltColor: Color = Color(0xFFB58E7A),
     val navDockSurface: Color = Color(0xFF1A1E26),
@@ -84,15 +184,7 @@ fun GrammTheme(
     val context = LocalContext.current
     val reducedMotion = GrammMotion.rememberReducedMotion()
     val systemFontScale = LocalDensity.current.fontScale
-
-    val rawPrimary = Color(settings.primaryColorHex)
-    val rawSecondary = Color(settings.secondaryColorHex)
     val highContrast = settings.contrastMode == ContrastMode.HIGH
-
-    val onPrimaryDark = if (rawPrimary.luminance() > 0.42f) Color(0xFF0E1116) else Color(0xFFF6F7F9)
-    val onPrimaryLight = if (rawPrimary.luminance() > 0.55f) Color(0xFF111419) else Color(0xFFFFFFFF)
-    val onSecondaryDark = if (rawSecondary.luminance() > 0.42f) Color(0xFF0E1116) else Color(0xFFF6F7F9)
-    val onSecondaryLight = if (rawSecondary.luminance() > 0.55f) Color(0xFF111419) else Color(0xFFFFFFFF)
 
     val targetColorScheme = when {
         settings.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -100,90 +192,37 @@ fun GrammTheme(
             if (isOled) {
                 base.copy(
                     background = Color.Black,
-                    surface = Color(0xFF0B0C0F),
-                    surfaceVariant = Color(0xFF14161B),
-                    surfaceContainer = Color(0xFF0D0F13)
+                    surface = Color(0xFF0E1015),
+                    surfaceVariant = Color(0xFF191D26),
+                    surfaceContainer = Color(0xFF101319)
                 )
             } else base
         }
-        useDark -> {
-            val bg = when {
-                isOled -> Color.Black
-                settings.customBackgroundHex != null -> Color(settings.customBackgroundHex)
-                else -> Color(settings.preset.darkBgHex)
-            }
-            val surface = when {
-                isOled -> Color(0xFF0C0E12)
-                settings.customSurfaceHex != null -> Color(settings.customSurfaceHex)
-                else -> lerp(bg, Color.White, 0.055f)
-            }
-            val surfaceVariant = if (isOled) Color(0xFF161920) else lerp(bg, Color.White, 0.105f)
-            darkColorScheme(
-                primary = rawPrimary,
-                onPrimary = onPrimaryDark,
-                primaryContainer = rawPrimary.copy(alpha = 0.20f),
-                onPrimaryContainer = lerp(rawPrimary, Color.White, 0.72f),
-                secondary = rawSecondary,
-                onSecondary = onSecondaryDark,
-                secondaryContainer = rawSecondary.copy(alpha = 0.20f),
-                onSecondaryContainer = lerp(rawSecondary, Color.White, 0.72f),
-                tertiary = Color(0xFFC29B62),
-                onTertiary = Color(0xFF14110B),
-                background = bg,
-                onBackground = if (highContrast) Color.White else Color(0xFFECEFF4),
-                surface = surface,
-                onSurface = if (highContrast) Color.White else Color(0xFFECEFF4),
-                surfaceVariant = surfaceVariant,
-                onSurfaceVariant = if (highContrast) Color(0xFFD2D8E2) else Color(0xFF9AA3B2),
-                outline = if (highContrast) Color(0xFF5A6577) else Color(0xFF2D333E),
-                outlineVariant = Color(0xFF20252E),
-                error = Color(0xFFE06C75),
-                onError = Color(0xFF1A0A0C),
-                errorContainer = Color(0xFF3A1D21),
-                onErrorContainer = Color(0xFFF6C2C7)
-            )
-        }
-        else -> {
-            val bg = settings.customBackgroundHex?.let { Color(it) } ?: Color(settings.preset.lightBgHex)
-            val surface = settings.customSurfaceHex?.let { Color(it) } ?: Color(0xFFFFFFFF)
-            val effectivePrimary = if (rawPrimary.luminance() > 0.65f) Color(0xFF2B3240) else rawPrimary
-            val effectiveSecondary = if (rawSecondary.luminance() > 0.65f) Color(0xFF4B5568) else rawSecondary
-            lightColorScheme(
-                primary = effectivePrimary,
-                onPrimary = if (effectivePrimary.luminance() > 0.55f) Color(0xFF111419) else Color.White,
-                primaryContainer = effectivePrimary.copy(alpha = 0.12f),
-                onPrimaryContainer = lerp(effectivePrimary, Color.Black, 0.42f),
-                secondary = effectiveSecondary,
-                onSecondary = if (effectiveSecondary.luminance() > 0.55f) Color(0xFF111419) else Color.White,
-                secondaryContainer = effectiveSecondary.copy(alpha = 0.12f),
-                onSecondaryContainer = lerp(effectiveSecondary, Color.Black, 0.42f),
-                tertiary = Color(0xFF9A7440),
-                onTertiary = Color.White,
-                background = bg,
-                onBackground = if (highContrast) Color.Black else Color(0xFF13161C),
-                surface = surface,
-                onSurface = if (highContrast) Color.Black else Color(0xFF13161C),
-                surfaceVariant = lerp(bg, Color.Black, 0.045f),
-                onSurfaceVariant = if (highContrast) Color(0xFF272D38) else Color(0xFF565E6D),
-                outline = if (highContrast) Color(0xFF5B6373) else Color(0xFFD5DAE3),
-                outlineVariant = Color(0xFFE7EAF0),
-                error = Color(0xFFC04854),
-                onError = Color.White,
-                errorContainer = Color(0xFFFCE8EA),
-                onErrorContainer = Color(0xFF6B1E27)
-            )
-        }
+        else -> GrammThemePaletteResolver.buildColorScheme(
+            preset = settings.preset,
+            useDark = useDark,
+            isOled = isOled,
+            highContrast = highContrast,
+            customBackgroundHex = settings.customBackgroundHex,
+            customSurfaceHex = settings.customSurfaceHex
+        )
     }
 
     val colorSpec = GrammMotion.tweenStandard<Color>(GrammMotion.DURATION_MEDIUM, reducedMotion)
     val animPrimary by animateColorAsState(targetColorScheme.primary, colorSpec, label = "primary")
+    val animOnPrimary by animateColorAsState(targetColorScheme.onPrimary, colorSpec, label = "onPrimary")
     val animBg by animateColorAsState(targetColorScheme.background, colorSpec, label = "bg")
     val animSurface by animateColorAsState(targetColorScheme.surface, colorSpec, label = "surface")
+    val animSurfaceVariant by animateColorAsState(targetColorScheme.surfaceVariant, colorSpec, label = "surfaceVariant")
+    val animOutline by animateColorAsState(targetColorScheme.outline, colorSpec, label = "outline")
 
     val colorScheme = targetColorScheme.copy(
         primary = animPrimary,
+        onPrimary = animOnPrimary,
         background = animBg,
-        surface = animSurface
+        surface = animSurface,
+        surfaceVariant = animSurfaceVariant,
+        outline = animOutline
     )
 
     val radius = settings.cornerRadiusDp.coerceIn(8, 28).dp
@@ -299,18 +338,19 @@ fun GrammTheme(
         indicatorStyle = settings.indicatorStyle,
         isDark = useDark,
         isOled = isOled,
-        proteinColor = if (useDark) Color(0xFFB4C0D3) else Color(0xFF3E4C63),
-        fatColor = if (useDark) Color(0xFFC8A36A) else Color(0xFF9F773B),
-        carbsColor = if (useDark) Color(0xFF6D93C4) else Color(0xFF3D6596),
-        waterColor = if (useDark) Color(0xFF5FA3C2) else Color(0xFF2D7696),
-        saltColor = if (useDark) Color(0xFFC49280) else Color(0xFF9C6450),
+        proteinColor = if (useDark) Color(0xFFB6C3D6) else Color(0xFF3A4961),
+        fatColor = if (useDark) Color(0xFFCAA56C) else Color(0xFF997034),
+        carbsColor = if (useDark) Color(0xFF7298C9) else Color(0xFF386091),
+        fiberColor = if (useDark) Color(0xFF73B092) else Color(0xFF2E7555),
+        waterColor = if (useDark) Color(0xFF62A7C7) else Color(0xFF287294),
+        saltColor = if (useDark) Color(0xFFC79583) else Color(0xFF99604C),
         navDockSurface = if (useDark) {
-            if (isOled) Color(0xEE11141B) else lerp(colorScheme.surface, Color.White, 0.08f).copy(alpha = 0.94f)
+            if (isOled) Color(0xF012151D) else lerp(colorScheme.surface, Color.White, 0.08f).copy(alpha = 0.95f)
         } else {
-            Color(0xF5FFFFFF)
+            Color(0xF7FFFFFF)
         },
-        navDockBorder = if (useDark) Color(0xFF313846) else Color(0xFFD5DCE7),
-        elevatedSurface = if (useDark) lerp(colorScheme.surface, Color.White, 0.045f) else colorScheme.surface
+        navDockBorder = if (useDark) colorScheme.outline else colorScheme.outline,
+        elevatedSurface = if (useDark) lerp(colorScheme.surface, Color.White, 0.05f) else colorScheme.surface
     )
 
     CompositionLocalProvider(LocalGrammDesignTokens provides tokens) {

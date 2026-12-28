@@ -32,24 +32,19 @@ import com.gramm.app.domain.calculator.ReminderScheduleCalculator
 import com.gramm.app.presentation.components.GrammSurfaceCard
 import com.gramm.app.presentation.components.GrammSwitch
 import com.gramm.app.presentation.viewmodel.GrammViewModel
+import com.gramm.app.worker.NotificationDiagnostics
 import com.gramm.app.worker.ReminderNotificationHelper
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun NotificationSettingsSection(
-    viewModel: GrammViewModel,
-    settings: AppSettingsEntity,
-    meals: List<MealEntity>,
-    isRussian: Boolean
-) {
+private fun rememberNotificationDiagnostics(): Pair<NotificationDiagnostics, () -> Unit> {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var diagnostics by remember { mutableStateOf(ReminderNotificationHelper.inspectDiagnostics(context)) }
+    val refresh = { diagnostics = ReminderNotificationHelper.inspectDiagnostics(context) }
 
-    // Refresh diagnostics when returning from Android system settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -59,22 +54,32 @@ fun NotificationSettingsSection(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    return diagnostics to refresh
+}
+
+/**
+ * System-level Notifications & Permissions section inside SettingsScreen.
+ * User-facing Water and Meal reminder schedules live in HydrationScreen and DiaryScreen respectively
+ * to eliminate duplication and keep Settings focused on system permissions, diagnostics, and global mute.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NotificationSettingsSection(
+    viewModel: GrammViewModel,
+    settings: AppSettingsEntity,
+    onOpenWaterReminders: () -> Unit,
+    onOpenMealReminders: () -> Unit
+) {
+    val context = LocalContext.current
+    val (diagnostics, refreshDiagnostics) = rememberNotificationDiagnostics()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
-        diagnostics = ReminderNotificationHelper.inspectDiagnostics(context)
+        refreshDiagnostics()
+        viewModel.updateSettings { it.copy(notificationPermissionPrompted = true) }
     }
 
-    var showCustomIntervalDialog by remember { mutableStateOf(false) }
-    var showWaterStartPicker by remember { mutableStateOf(false) }
-    var showWaterEndPicker by remember { mutableStateOf(false) }
-    var pickingTimeForMeal by remember { mutableStateOf<MealEntity?>(null) }
-    var editingDaysForMeal by remember { mutableStateOf<MealEntity?>(null) }
-
-    val activeWaterDays = remember(settings.waterReminderDaysCsv) {
-        ReminderScheduleCalculator.parseDaysCsv(settings.waterReminderDaysCsv)
-    }
     val nowMs = System.currentTimeMillis()
     val isMuted = settings.notificationsMutedUntilEpochMs > nowMs
     val mutedTimeStr = remember(settings.notificationsMutedUntilEpochMs) {
@@ -85,36 +90,8 @@ fun NotificationSettingsSection(
         } else ""
     }
 
-    val nextHydrationPreview = remember(settings, nowMs) {
-        val nextMs = ReminderScheduleCalculator.computeNextHydrationTriggerMs(
-            policy = HydrationReminderPolicy(
-                masterEnabled = settings.notificationsMasterEnabled,
-                enabled = settings.waterRemindersEnabled,
-                intervalMinutes = settings.waterReminderIntervalMinutes,
-                startMinutesOfDay = settings.waterReminderStartMinutes,
-                endMinutesOfDay = settings.waterReminderEndMinutes,
-                activeDaysOfWeek = ReminderScheduleCalculator.parseDaysCsv(settings.waterReminderDaysCsv),
-                mutedUntilEpochMs = settings.notificationsMutedUntilEpochMs
-            ),
-            nowEpochMs = nowMs,
-            goalReachedToday = false,
-            lastDrinkEpochMs = null
-        )
-        nextMs?.let {
-            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-                .format(DateTimeFormatter.ofPattern("dd.MM • HH:mm"))
-        }
-    }
-
-    val dayLabels = if (isRussian) {
-        listOf(1 to "Пн", 2 to "Вт", 3 to "Ср", 4 to "Чт", 5 to "Пт", 6 to "Сб", 7 to "Вс")
-    } else {
-        listOf(1 to "Mo", 2 to "Tu", 3 to "We", 4 to "Th", 5 to "Fr", 6 to "Sa", 7 to "Su")
-    }
-
     val testSentMsg = stringResource(R.string.notif_test_sent)
     val testFailedMsg = stringResource(R.string.notif_test_failed)
-    val scheduleResetMsg = stringResource(R.string.notif_schedule_reset_done)
 
     GrammSurfaceCard {
         Row(
@@ -143,7 +120,7 @@ fun NotificationSettingsSection(
 
         Spacer(Modifier.height(10.dp))
 
-        // Live Notification Diagnostics Card (clear human statuses, no technical logs)
+        // Live Notification Diagnostics Card
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -195,16 +172,6 @@ fun NotificationSettingsSection(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) { Text(stringResource(R.string.notif_permission_request)) }
                     }
-                    if (!diagnostics.canScheduleExactAlarms && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        FilledTonalButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(ReminderNotificationHelper.buildExactAlarmSettingsIntent(context))
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) { Text(stringResource(R.string.notif_grant_exact_alarms)) }
-                    }
                     if (!diagnostics.isFullyReady) {
                         OutlinedButton(
                             onClick = {
@@ -235,8 +202,7 @@ fun NotificationSettingsSection(
         }
 
         AnimatedVisibility(visible = settings.notificationsMasterEnabled) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
-                // Temporary Mute / Pause
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
                 if (isMuted) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -269,243 +235,238 @@ fun NotificationSettingsSection(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // 1. HYDRATION REMINDERS
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_reminders_water), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            stringResource(R.string.notif_water_smart_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                Text(
+                    stringResource(R.string.notif_manage_in_sections_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(
+                        onClick = onOpenWaterReminders,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.WaterDrop, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.notif_go_water_reminders), maxLines = 1)
                     }
-                    GrammSwitch(
-                        checked = settings.waterRemindersEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diagnostics.hasPostPermission) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            viewModel.updateSettings { it.copy(waterRemindersEnabled = enabled) }
-                        }
-                    )
-                }
-
-                AnimatedVisibility(visible = settings.waterRemindersEnabled) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Active window cards with Material 3 TimePicker
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            TimeWindowChipCard(
-                                label = stringResource(R.string.notif_window_from),
-                                timeText = ReminderScheduleCalculator.formatMinutesToHhMm(settings.waterReminderStartMinutes),
-                                onClick = { showWaterStartPicker = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                            TimeWindowChipCard(
-                                label = stringResource(R.string.notif_window_to),
-                                timeText = ReminderScheduleCalculator.formatMinutesToHhMm(settings.waterReminderEndMinutes),
-                                onClick = { showWaterEndPicker = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        if (nextHydrationPreview != null) {
-                            Text(
-                                stringResource(R.string.notif_next_trigger_fmt, nextHydrationPreview),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        // Interval presets
-                        Text(stringResource(R.string.notif_interval_label), style = MaterialTheme.typography.labelMedium)
-                        val presets = listOf(
-                            30 to stringResource(R.string.notif_int_30m),
-                            45 to stringResource(R.string.notif_int_45m),
-                            60 to stringResource(R.string.notif_int_1h),
-                            90 to stringResource(R.string.notif_int_90m),
-                            120 to stringResource(R.string.notif_int_2h)
-                        )
-                        val isCustomInterval = presets.none { it.first == settings.waterReminderIntervalMinutes }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            presets.forEach { (mins, label) ->
-                                FilterChip(
-                                    selected = settings.waterReminderIntervalMinutes == mins,
-                                    onClick = { viewModel.updateSettings { it.copy(waterReminderIntervalMinutes = mins) } },
-                                    label = { Text(label) }
-                                )
-                            }
-                            FilterChip(
-                                selected = isCustomInterval,
-                                onClick = { showCustomIntervalDialog = true },
-                                label = {
-                                    Text(
-                                        if (isCustomInterval) "${settings.waterReminderIntervalMinutes} ${stringResource(R.string.unit_min)}"
-                                        else stringResource(R.string.notif_int_custom)
-                                    )
-                                }
-                            )
-                        }
-
-                        // Days of week
-                        Text(stringResource(R.string.notif_days_label), style = MaterialTheme.typography.labelMedium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            dayLabels.forEach { (dayNum, label) ->
-                                val selected = dayNum in activeWaterDays
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        val next = if (selected && activeWaterDays.size > 1) activeWaterDays - dayNum else activeWaterDays + dayNum
-                                        viewModel.updateSettings { it.copy(waterReminderDaysCsv = next.sorted().joinToString(",")) }
-                                    },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-
-                        // Reset hydration schedule to default
-                        TextButton(
-                            onClick = {
-                                viewModel.updateSettings {
-                                    it.copy(
-                                        waterReminderStartMinutes = 9 * 60,
-                                        waterReminderEndMinutes = 21 * 60,
-                                        waterReminderIntervalMinutes = 90,
-                                        waterReminderDaysCsv = "1,2,3,4,5,6,7",
-                                        notificationsMutedUntilEpochMs = 0L
-                                    )
-                                }
-                                viewModel.postStatus(scheduleResetMsg)
-                            },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                        ) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.notif_reset_schedule))
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                // 2. MEAL REMINDERS (Per configurable user meal)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_reminders_meals), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            stringResource(R.string.notif_meal_smart_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    GrammSwitch(
-                        checked = settings.mealRemindersEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diagnostics.hasPostPermission) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            viewModel.updateSettings { it.copy(mealRemindersEnabled = enabled) }
-                        }
-                    )
-                }
-
-                AnimatedVisibility(visible = settings.mealRemindersEnabled) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        meals.filter { !it.isHidden }.forEach { meal ->
-                            val mealDays = ReminderScheduleCalculator.parseDaysCsv(meal.reminderDaysCsv)
-                            val mealName = if (isRussian) meal.nameRu else meal.nameEn
-                            val nextMealMs = ReminderScheduleCalculator.computeNextMealTriggerMs(
-                                policy = MealReminderPolicy(
-                                    mealId = meal.id,
-                                    masterEnabled = settings.notificationsMasterEnabled,
-                                    globalMealsEnabled = settings.mealRemindersEnabled,
-                                    mealEnabled = meal.reminderEnabled,
-                                    scheduledTimeHhMm = meal.scheduledTime,
-                                    activeDaysOfWeek = mealDays,
-                                    mutedUntilEpochMs = settings.notificationsMutedUntilEpochMs
-                                ),
-                                nowEpochMs = nowMs,
-                                alreadyLoggedForMealToday = false
-                            )
-                            val nextMealStr = nextMealMs?.let {
-                                Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-                                    .format(DateTimeFormatter.ofPattern("dd.MM • HH:mm"))
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                            ) {
-                                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(mealName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                            if (meal.reminderEnabled && nextMealStr != null) {
-                                                Text(
-                                                    stringResource(R.string.notif_next_trigger_fmt, nextMealStr),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        GrammSwitch(
-                                            checked = meal.reminderEnabled,
-                                            onCheckedChange = { enabled ->
-                                                viewModel.updateMeal(meal.copy(reminderEnabled = enabled))
-                                            }
-                                        )
-                                    }
-                                    if (meal.reminderEnabled) {
-                                        Spacer(Modifier.height(6.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            FilledTonalButton(
-                                                onClick = { pickingTimeForMeal = meal },
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(meal.scheduledTime, fontWeight = FontWeight.SemiBold)
-                                            }
-                                            OutlinedButton(
-                                                onClick = { editingDaysForMeal = meal },
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    if (mealDays.size == 7) stringResource(R.string.notif_every_day)
-                                                    else mealDays.sorted().mapNotNull { d -> dayLabels.firstOrNull { it.first == d }?.second }.joinToString(", ")
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    FilledTonalButton(
+                        onClick = onOpenMealReminders,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Restaurant, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.notif_go_meal_reminders), maxLines = 1)
                     }
                 }
             }
         }
     }
+}
 
-    // Material 3 TimePicker Dialog for Hydration Start
+/**
+ * Water Reminders card embedded directly inside HydrationScreen.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WaterRemindersCard(
+    viewModel: GrammViewModel,
+    settings: AppSettingsEntity,
+    isRussian: Boolean
+) {
+    val context = LocalContext.current
+    val (diagnostics, refreshDiagnostics) = rememberNotificationDiagnostics()
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        refreshDiagnostics()
+        viewModel.updateSettings { it.copy(notificationPermissionPrompted = true) }
+    }
+
+    var showCustomIntervalDialog by remember { mutableStateOf(false) }
+    var showWaterStartPicker by remember { mutableStateOf(false) }
+    var showWaterEndPicker by remember { mutableStateOf(false) }
+
+    val activeWaterDays = remember(settings.waterReminderDaysCsv) {
+        ReminderScheduleCalculator.parseDaysCsv(settings.waterReminderDaysCsv)
+    }
+    val nowMs = System.currentTimeMillis()
+    val nextHydrationPreview = remember(settings, nowMs) {
+        val nextMs = ReminderScheduleCalculator.computeNextHydrationTriggerMs(
+            policy = HydrationReminderPolicy(
+                masterEnabled = settings.notificationsMasterEnabled,
+                enabled = settings.waterRemindersEnabled,
+                intervalMinutes = settings.waterReminderIntervalMinutes,
+                startMinutesOfDay = settings.waterReminderStartMinutes,
+                endMinutesOfDay = settings.waterReminderEndMinutes,
+                activeDaysOfWeek = ReminderScheduleCalculator.parseDaysCsv(settings.waterReminderDaysCsv),
+                mutedUntilEpochMs = settings.notificationsMutedUntilEpochMs
+            ),
+            nowEpochMs = nowMs,
+            goalReachedToday = false,
+            lastDrinkEpochMs = null
+        )
+        nextMs?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("dd.MM • HH:mm"))
+        }
+    }
+
+    val dayLabels = if (isRussian) {
+        listOf(1 to "Пн", 2 to "Вт", 3 to "Ср", 4 to "Чт", 5 to "Пт", 6 to "Сб", 7 to "Вс")
+    } else {
+        listOf(1 to "Mo", 2 to "Tu", 3 to "We", 4 to "Th", 5 to "Fr", 6 to "Sa", 7 to "Su")
+    }
+    val scheduleResetMsg = stringResource(R.string.notif_schedule_reset_done)
+    val permissionMissing = !diagnostics.hasPostPermission || !diagnostics.areSystemNotificationsEnabled
+
+    GrammSurfaceCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.settings_reminders_water), style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(R.string.notif_water_smart_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            GrammSwitch(
+                checked = settings.waterRemindersEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diagnostics.hasPostPermission) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    viewModel.updateSettings {
+                        it.copy(
+                            waterRemindersEnabled = enabled,
+                            notificationsMasterEnabled = if (enabled) true else it.notificationsMasterEnabled
+                        )
+                    }
+                }
+            )
+        }
+
+        if (settings.waterRemindersEnabled && permissionMissing) {
+            Spacer(Modifier.height(8.dp))
+            ReminderPermissionWarningBanner(
+                onRequestOrOpen = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diagnostics.hasPostPermission) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        runCatching {
+                            context.startActivity(ReminderNotificationHelper.buildSystemNotificationSettingsIntent(context))
+                        }
+                    }
+                }
+            )
+        }
+
+        AnimatedVisibility(visible = settings.waterRemindersEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TimeWindowChipCard(
+                        label = stringResource(R.string.notif_window_from),
+                        timeText = ReminderScheduleCalculator.formatMinutesToHhMm(settings.waterReminderStartMinutes),
+                        onClick = { showWaterStartPicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TimeWindowChipCard(
+                        label = stringResource(R.string.notif_window_to),
+                        timeText = ReminderScheduleCalculator.formatMinutesToHhMm(settings.waterReminderEndMinutes),
+                        onClick = { showWaterEndPicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (nextHydrationPreview != null && !permissionMissing) {
+                    Text(
+                        stringResource(R.string.notif_next_trigger_fmt, nextHydrationPreview),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Text(stringResource(R.string.notif_interval_label), style = MaterialTheme.typography.labelMedium)
+                val presets = listOf(
+                    30 to stringResource(R.string.notif_int_30m),
+                    45 to stringResource(R.string.notif_int_45m),
+                    60 to stringResource(R.string.notif_int_1h),
+                    90 to stringResource(R.string.notif_int_90m),
+                    120 to stringResource(R.string.notif_int_2h)
+                )
+                val isCustomInterval = presets.none { it.first == settings.waterReminderIntervalMinutes }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { (mins, label) ->
+                        FilterChip(
+                            selected = settings.waterReminderIntervalMinutes == mins,
+                            onClick = { viewModel.updateSettings { it.copy(waterReminderIntervalMinutes = mins) } },
+                            label = { Text(label) }
+                        )
+                    }
+                    FilterChip(
+                        selected = isCustomInterval,
+                        onClick = { showCustomIntervalDialog = true },
+                        label = {
+                            Text(
+                                if (isCustomInterval) "${settings.waterReminderIntervalMinutes} ${stringResource(R.string.unit_min)}"
+                                else stringResource(R.string.notif_int_custom)
+                            )
+                        }
+                    )
+                }
+
+                Text(stringResource(R.string.notif_days_label), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    dayLabels.forEach { (dayNum, label) ->
+                        val selected = dayNum in activeWaterDays
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                val next = if (selected && activeWaterDays.size > 1) activeWaterDays - dayNum else activeWaterDays + dayNum
+                                viewModel.updateSettings { it.copy(waterReminderDaysCsv = next.sorted().joinToString(",")) }
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                TextButton(
+                    onClick = {
+                        viewModel.updateSettings {
+                            it.copy(
+                                waterReminderStartMinutes = 9 * 60,
+                                waterReminderEndMinutes = 21 * 60,
+                                waterReminderIntervalMinutes = 90,
+                                waterReminderDaysCsv = "1,2,3,4,5,6,7",
+                                notificationsMutedUntilEpochMs = 0L
+                            )
+                        }
+                        viewModel.postStatus(scheduleResetMsg)
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.notif_reset_schedule))
+                }
+            }
+        }
+    }
+
     if (showWaterStartPicker) {
         GrammTimePickerDialog(
             title = stringResource(R.string.notif_pick_start_time),
@@ -525,7 +486,6 @@ fun NotificationSettingsSection(
         )
     }
 
-    // Material 3 TimePicker Dialog for Hydration End
     if (showWaterEndPicker) {
         GrammTimePickerDialog(
             title = stringResource(R.string.notif_pick_end_time),
@@ -545,7 +505,227 @@ fun NotificationSettingsSection(
         )
     }
 
-    // Material 3 TimePicker Dialog for Meal Time
+    if (showCustomIntervalDialog) {
+        var customMinText by remember { mutableStateOf(settings.waterReminderIntervalMinutes.toString()) }
+        AlertDialog(
+            onDismissRequest = { showCustomIntervalDialog = false },
+            title = { Text(stringResource(R.string.notif_int_custom)) },
+            text = {
+                OutlinedTextField(
+                    value = customMinText,
+                    onValueChange = { customMinText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text(stringResource(R.string.notif_int_custom_minutes)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val mins = (customMinText.toIntOrNull() ?: 60).coerceIn(15, 480)
+                    viewModel.updateSettings { it.copy(waterReminderIntervalMinutes = mins) }
+                    showCustomIntervalDialog = false
+                }) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomIntervalDialog = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
+        )
+    }
+}
+
+/**
+ * Meal Reminders card embedded directly inside DiaryScreen.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MealRemindersCard(
+    viewModel: GrammViewModel,
+    settings: AppSettingsEntity,
+    meals: List<MealEntity>,
+    isRussian: Boolean
+) {
+    val context = LocalContext.current
+    val (diagnostics, refreshDiagnostics) = rememberNotificationDiagnostics()
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        refreshDiagnostics()
+        viewModel.updateSettings { it.copy(notificationPermissionPrompted = true) }
+    }
+
+    var expanded by remember { mutableStateOf(false) }
+    var pickingTimeForMeal by remember { mutableStateOf<MealEntity?>(null) }
+    var editingDaysForMeal by remember { mutableStateOf<MealEntity?>(null) }
+
+    val dayLabels = if (isRussian) {
+        listOf(1 to "Пн", 2 to "Вт", 3 to "Ср", 4 to "Чт", 5 to "Пт", 6 to "Сб", 7 to "Вс")
+    } else {
+        listOf(1 to "Mo", 2 to "Tu", 3 to "We", 4 to "Th", 5 to "Fr", 6 to "Sa", 7 to "Su")
+    }
+
+    val visibleMeals = remember(meals) { meals.filter { !it.isHidden } }
+    val activeCount = visibleMeals.count { it.reminderEnabled }
+    val nowMs = System.currentTimeMillis()
+    val permissionMissing = !diagnostics.hasPostPermission || !diagnostics.areSystemNotificationsEnabled
+
+    GrammSurfaceCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.settings_reminders_meals), style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (settings.mealRemindersEnabled) {
+                        stringResource(R.string.notif_meal_active_count_fmt, activeCount, visibleMeals.size)
+                    } else {
+                        stringResource(R.string.notif_meal_smart_hint)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            GrammSwitch(
+                checked = settings.mealRemindersEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diagnostics.hasPostPermission) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    if (enabled) expanded = true
+                    viewModel.updateSettings {
+                        it.copy(
+                            mealRemindersEnabled = enabled,
+                            notificationsMasterEnabled = if (enabled) true else it.notificationsMasterEnabled
+                        )
+                    }
+                }
+            )
+        }
+
+        if (settings.mealRemindersEnabled && permissionMissing) {
+            Spacer(Modifier.height(8.dp))
+            ReminderPermissionWarningBanner(
+                onRequestOrOpen = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diagnostics.hasPostPermission) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        runCatching {
+                            context.startActivity(ReminderNotificationHelper.buildSystemNotificationSettingsIntent(context))
+                        }
+                    }
+                }
+            )
+        }
+
+        if (settings.mealRemindersEnabled) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    if (expanded) stringResource(R.string.notif_hide_schedule)
+                    else stringResource(R.string.notif_configure_schedule)
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = settings.mealRemindersEnabled && expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                visibleMeals.forEach { meal ->
+                    val mealDays = ReminderScheduleCalculator.parseDaysCsv(meal.reminderDaysCsv)
+                    val mealName = if (isRussian) meal.nameRu else meal.nameEn
+                    val nextMealMs = ReminderScheduleCalculator.computeNextMealTriggerMs(
+                        policy = MealReminderPolicy(
+                            mealId = meal.id,
+                            masterEnabled = settings.notificationsMasterEnabled,
+                            globalMealsEnabled = settings.mealRemindersEnabled,
+                            mealEnabled = meal.reminderEnabled,
+                            scheduledTimeHhMm = meal.scheduledTime,
+                            activeDaysOfWeek = mealDays,
+                            mutedUntilEpochMs = settings.notificationsMutedUntilEpochMs
+                        ),
+                        nowEpochMs = nowMs,
+                        alreadyLoggedForMealToday = false
+                    )
+                    val nextMealStr = nextMealMs?.let {
+                        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                            .format(DateTimeFormatter.ofPattern("dd.MM • HH:mm"))
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(mealName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    if (meal.reminderEnabled && nextMealStr != null && !permissionMissing) {
+                                        Text(
+                                            stringResource(R.string.notif_next_trigger_fmt, nextMealStr),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                GrammSwitch(
+                                    checked = meal.reminderEnabled,
+                                    onCheckedChange = { enabled ->
+                                        viewModel.updateMeal(meal.copy(reminderEnabled = enabled))
+                                    }
+                                )
+                            }
+                            if (meal.reminderEnabled) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { pickingTimeForMeal = meal },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(meal.scheduledTime, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { editingDaysForMeal = meal },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            if (mealDays.size == 7) stringResource(R.string.notif_every_day)
+                                            else mealDays.sorted().mapNotNull { d -> dayLabels.firstOrNull { it.first == d }?.second }.joinToString(", ")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pickingTimeForMeal?.let { meal ->
         val mins = ReminderScheduleCalculator.parseTimeToMinutes(meal.scheduledTime, 12 * 60)
         val mealName = if (isRussian) meal.nameRu else meal.nameEn
@@ -562,7 +742,6 @@ fun NotificationSettingsSection(
         )
     }
 
-    // Days-of-week dialog for individual Meal
     editingDaysForMeal?.let { meal ->
         var selectedDays by remember(meal) {
             mutableStateOf(ReminderScheduleCalculator.parseDaysCsv(meal.reminderDaysCsv))
@@ -600,34 +779,29 @@ fun NotificationSettingsSection(
             }
         )
     }
+}
 
-    // Custom Hydration Interval Dialog
-    if (showCustomIntervalDialog) {
-        var customMinText by remember { mutableStateOf(settings.waterReminderIntervalMinutes.toString()) }
-        AlertDialog(
-            onDismissRequest = { showCustomIntervalDialog = false },
-            title = { Text(stringResource(R.string.notif_int_custom)) },
-            text = {
-                OutlinedTextField(
-                    value = customMinText,
-                    onValueChange = { customMinText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text(stringResource(R.string.notif_int_custom_minutes)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val mins = (customMinText.toIntOrNull() ?: 60).coerceIn(15, 480)
-                    viewModel.updateSettings { it.copy(waterReminderIntervalMinutes = mins) }
-                    showCustomIntervalDialog = false
-                }) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomIntervalDialog = false }) { Text(stringResource(R.string.action_cancel)) }
+@Composable
+private fun ReminderPermissionWarningBanner(onRequestOrOpen: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                stringResource(R.string.notif_diag_perm_missing),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
+            TextButton(onClick = onRequestOrOpen) {
+                Text(stringResource(R.string.notif_permission_request))
             }
-        )
+        }
     }
 }
 

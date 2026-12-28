@@ -49,6 +49,7 @@ fun SettingsScreen(
     viewModel: GrammViewModel,
     onOpenRecipes: () -> Unit,
     onOpenHydration: () -> Unit,
+    onOpenDiary: () -> Unit,
     onOpenBody: () -> Unit,
     onOpenIconPicker: () -> Unit
 ) {
@@ -119,7 +120,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "${goals.targetCalories} $unitKcal • $pShort ${goals.proteinGrams}$unitG • $fShort ${goals.fatGrams}$unitG • $cShort ${goals.carbsGrams}$unitG",
+                        "${goals.targetCalories} $unitKcal • $pShort ${goals.proteinGrams}$unitG • $fShort ${goals.fatGrams}$unitG • $cShort ${goals.carbsGrams}$unitG • ${stringResource(R.string.macro_fiber)} ${goals.fiberGrams}$unitG",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -309,18 +310,12 @@ fun SettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = settings.languageTag == "ru",
-                            onClick = {
-                                viewModel.updateSettings { it.copy(languageTag = "ru") }
-                                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("ru"))
-                            },
+                            onClick = { viewModel.selectLanguage("ru") },
                             label = { Text(stringResource(R.string.settings_language_ru)) }
                         )
                         FilterChip(
                             selected = settings.languageTag == "en",
-                            onClick = {
-                                viewModel.updateSettings { it.copy(languageTag = "en") }
-                                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en"))
-                            },
+                            onClick = { viewModel.selectLanguage("en") },
                             label = { Text(stringResource(R.string.settings_language_en)) }
                         )
                     }
@@ -475,8 +470,8 @@ fun SettingsScreen(
                 NotificationSettingsSection(
                     viewModel = viewModel,
                     settings = settings,
-                    meals = meals,
-                    isRussian = Locale.getDefault().language.equals("ru", ignoreCase = true)
+                    onOpenWaterReminders = onOpenHydration,
+                    onOpenMealReminders = onOpenDiary
                 )
             }
 
@@ -574,6 +569,7 @@ fun SettingsScreen(
         var p by remember { mutableStateOf(goals.proteinGrams.toString()) }
         var f by remember { mutableStateOf(goals.fatGrams.toString()) }
         var c by remember { mutableStateOf(goals.carbsGrams.toString()) }
+        var fiber by remember { mutableStateOf(goals.fiberGrams.toString()) }
         var water by remember { mutableStateOf(goals.waterGoalMl.toString()) }
         var salt by remember { mutableStateOf(String.format(Locale.US, "%.1f", goals.saltGoalGrams)) }
 
@@ -615,6 +611,14 @@ fun SettingsScreen(
                             singleLine = true
                         )
                     }
+                    OutlinedTextField(
+                        value = fiber,
+                        onValueChange = { fiber = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("${stringResource(R.string.macro_fiber)} ($unitG)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = water,
@@ -648,6 +652,7 @@ fun SettingsScreen(
                             proteinGrams = p.toIntOrNull() ?: goals.proteinGrams,
                             fatGrams = f.toIntOrNull() ?: goals.fatGrams,
                             carbsGrams = c.toIntOrNull() ?: goals.carbsGrams,
+                            fiberGrams = fiber.toIntOrNull()?.coerceIn(10, 120) ?: goals.fiberGrams,
                             waterGoalMl = water.toIntOrNull()?.coerceAtLeast(500) ?: goals.waterGoalMl,
                             saltGoalGrams = salt.toDoubleOrNull()?.coerceIn(1.0, 20.0) ?: goals.saltGoalGrams
                         )

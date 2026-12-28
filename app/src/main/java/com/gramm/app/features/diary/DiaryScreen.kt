@@ -21,6 +21,8 @@ import com.gramm.app.presentation.components.GrammDateStrip
 import com.gramm.app.presentation.components.GrammSurfaceCard
 import com.gramm.app.presentation.components.GrammSwitch
 import com.gramm.app.presentation.theme.LocalGrammDesignTokens
+import com.gramm.app.core.locale.AppLocaleManager
+import com.gramm.app.features.settings.MealRemindersCard
 import com.gramm.app.presentation.viewmodel.GrammViewModel
 import java.time.Instant
 import java.time.ZoneOffset
@@ -41,7 +43,8 @@ fun DiaryScreen(
     val loggedDates by viewModel.loggedDatesAroundSelected.collectAsState()
     val goals by viewModel.goals.collectAsState()
     val settings by viewModel.appSettings.collectAsState()
-    val isRussian = Locale.getDefault().language == "ru" || settings.languageTag == "ru"
+    val biochem by viewModel.biochemicalSummary.collectAsState()
+    val isRussian = AppLocaleManager.isRussianActive(settings.languageTag)
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showManageMeals by remember { mutableStateOf(false) }
@@ -52,6 +55,10 @@ fun DiaryScreen(
     val foodKcal = entries.sumOf { it.entry.calories }.roundToInt()
     val beverageKcal = waterEntries.sumOf { it.calories }.roundToInt()
     val totalKcal = foodKcal + beverageKcal
+    val totalProtein = entries.sumOf { it.entry.protein } + waterEntries.sumOf { it.protein }
+    val totalFat = entries.sumOf { it.entry.fat } + waterEntries.sumOf { it.fat }
+    val totalCarbs = entries.sumOf { it.entry.carbs } + waterEntries.sumOf { it.carbs }
+    val totalFiber = remember(biochem) { biochem.firstOrNull { it.definition.code == "fiber" }?.totalAmount ?: 0.0 }
 
     val unitKcal = stringResource(R.string.unit_kcal)
     val unitG = stringResource(R.string.unit_g)
@@ -122,6 +129,43 @@ fun DiaryScreen(
                         label = { Text(stringResource(R.string.diary_copy_yesterday)) }
                     )
                 }
+            }
+
+            // Compact daily 4-macro summary (Protein, Fat, Carbs, Fiber)
+            item(key = "diary_macros_summary") {
+                GrammSurfaceCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.macro_protein), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${totalProtein.roundToInt()}/${goals.proteinGrams}$unitG", style = MaterialTheme.typography.labelLarge, color = tokens.proteinColor)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.macro_fat), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${totalFat.roundToInt()}/${goals.fatGrams}$unitG", style = MaterialTheme.typography.labelLarge, color = tokens.fatColor)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.macro_carbs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${totalCarbs.roundToInt()}/${goals.carbsGrams}$unitG", style = MaterialTheme.typography.labelLarge, color = tokens.carbsColor)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.macro_fiber), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${totalFiber.roundToInt()}/${goals.fiberGrams}$unitG", style = MaterialTheme.typography.labelLarge, color = tokens.fiberColor)
+                        }
+                    }
+                }
+            }
+
+            // Meal Reminders (relocated from Settings directly into Diary)
+            item(key = "meal_reminders_card") {
+                MealRemindersCard(
+                    viewModel = viewModel,
+                    settings = settings,
+                    meals = meals,
+                    isRussian = isRussian
+                )
             }
 
             items(visibleMeals, key = { it.id }) { meal ->

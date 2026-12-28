@@ -20,6 +20,7 @@ import com.gramm.app.GrammApplication
 import com.gramm.app.MainActivity
 import com.gramm.app.R
 import com.gramm.app.core.date.DateUtils
+import com.gramm.app.core.locale.AppLocaleManager
 import com.gramm.app.data.local.GrammDatabase
 import com.gramm.app.data.local.entity.AppSettingsEntity
 import com.gramm.app.domain.calculator.HydrationCalculator
@@ -59,10 +60,12 @@ object ReminderNotificationHelper {
 
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+            runCatching {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
         } else {
             true
         }
@@ -253,6 +256,13 @@ object ReminderNotificationHelper {
      */
     suspend fun rescheduleAll(context: Context, db: GrammDatabase, nowEpochMs: Long = System.currentTimeMillis()) {
         ensureChannels(context)
+        if (!hasNotificationPermission(context)) {
+            cancelAlarm(context, hydrationPendingIntent(context))
+            db.diaryDao().getAllMealsOnce().forEach { meal ->
+                cancelAlarm(context, mealPendingIntent(context, meal.id))
+            }
+            return
+        }
         val settings = db.profileAndSettingsDao().getAppSettingsOnce() ?: AppSettingsEntity()
         val goals = db.profileAndSettingsDao().getGoalsOnce()
         val today = DateUtils.todayEpochDay()
@@ -388,7 +398,7 @@ object ReminderNotificationHelper {
                 mutedUntilEpochMs = settings.notificationsMutedUntilEpochMs
             )
             if (ReminderScheduleCalculator.shouldFireMealNow(policy, nowEpochMs, alreadyLogged)) {
-                val isRu = Locale.getDefault().language == "ru" || settings.languageTag == "ru"
+                val isRu = AppLocaleManager.isRussianActive(settings.languageTag)
                 val mealName = if (isRu) meal.nameRu else meal.nameEn
                 delivered = showNotification(
                     context = context,

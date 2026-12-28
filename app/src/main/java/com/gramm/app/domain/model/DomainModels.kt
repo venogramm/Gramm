@@ -156,60 +156,86 @@ enum class ThemeMode {
 }
 
 /**
- * Curated Gramm architectural color presets — restrained, high-contrast, zero acid/neon greens.
+ * Curated Gramm architectural color presets — restrained, high-contrast across Light, Dark, and OLED.
+ * Every preset provides dedicated light & dark accent pairs so no palette (including SILVER)
+ * can blend into its background in any theme mode.
  */
 enum class ThemePreset(
     val primaryHex: Long,
     val secondaryHex: Long,
+    val lightPrimaryHex: Long,
+    val lightSecondaryHex: Long,
     val lightBgHex: Long,
     val lightSurfaceHex: Long,
+    val lightOutlineHex: Long,
     val darkBgHex: Long,
     val darkSurfaceHex: Long,
+    val darkOutlineHex: Long,
     val preferredMode: ThemeMode
 ) {
     GRAPHITE(
-        primaryHex = 0xFF8FA3BF,
-        secondaryHex = 0xFF6B7F99,
-        lightBgHex = 0xFFF3F5F8,
+        primaryHex = 0xFF94AAC7,
+        secondaryHex = 0xFF7085A3,
+        lightPrimaryHex = 0xFF334459,
+        lightSecondaryHex = 0xFF53667E,
+        lightBgHex = 0xFFEDF0F5,
         lightSurfaceHex = 0xFFFFFFFF,
+        lightOutlineHex = 0xFFC5CDD9,
         darkBgHex = 0xFF121418,
-        darkSurfaceHex = 0xFF1A1E24,
+        darkSurfaceHex = 0xFF1A1E25,
+        darkOutlineHex = 0xFF323946,
         preferredMode = ThemeMode.DARK
     ),
     OBSIDIAN(
-        primaryHex = 0xFFCBD5E1,
-        secondaryHex = 0xFF8B9BB0,
-        lightBgHex = 0xFFF4F5F7,
+        primaryHex = 0xFFD0D9E6,
+        secondaryHex = 0xFF96A5B8,
+        lightPrimaryHex = 0xFF1E242E,
+        lightSecondaryHex = 0xFF4B5566,
+        lightBgHex = 0xFFECEEF2,
         lightSurfaceHex = 0xFFFFFFFF,
+        lightOutlineHex = 0xFFC3C9D4,
         darkBgHex = 0xFF000000,
-        darkSurfaceHex = 0xFF0C0D10,
+        darkSurfaceHex = 0xFF101217,
+        darkOutlineHex = 0xFF2D333F,
         preferredMode = ThemeMode.OLED
     ),
     MIDNIGHT(
-        primaryHex = 0xFF7D95E8,
-        secondaryHex = 0xFF9C8CE8,
-        lightBgHex = 0xFFF4F6FB,
+        primaryHex = 0xFF88A0F0,
+        secondaryHex = 0xFFA495ED,
+        lightPrimaryHex = 0xFF344B96,
+        lightSecondaryHex = 0xFF5A4E99,
+        lightBgHex = 0xFFECEFFA,
         lightSurfaceHex = 0xFFFFFFFF,
+        lightOutlineHex = 0xFFC3CBE2,
         darkBgHex = 0xFF0D111C,
-        darkSurfaceHex = 0xFF151B2B,
+        darkSurfaceHex = 0xFF161D2E,
+        darkOutlineHex = 0xFF303B56,
         preferredMode = ThemeMode.DARK
     ),
     SILVER(
-        primaryHex = 0xFF2B313B,
-        secondaryHex = 0xFF5C687A,
-        lightBgHex = 0xFFF2F4F7,
+        primaryHex = 0xFFD8E0EA,
+        secondaryHex = 0xFFA5B2C4,
+        lightPrimaryHex = 0xFF2B3545,
+        lightSecondaryHex = 0xFF515F75,
+        lightBgHex = 0xFFE5EAF0,
         lightSurfaceHex = 0xFFFFFFFF,
-        darkBgHex = 0xFF14161A,
-        darkSurfaceHex = 0xFF1E2229,
+        lightOutlineHex = 0xFFB4BFCE,
+        darkBgHex = 0xFF14171D,
+        darkSurfaceHex = 0xFF1F242E,
+        darkOutlineHex = 0xFF424C5E,
         preferredMode = ThemeMode.LIGHT
     ),
     SOFT_NEUTRAL(
-        primaryHex = 0xFF8C8275,
-        secondaryHex = 0xFFA69B8D,
-        lightBgHex = 0xFFF6F5F2,
-        lightSurfaceHex = 0xFFFCFBF9,
+        primaryHex = 0xFFC5B8A5,
+        secondaryHex = 0xFFA79A88,
+        lightPrimaryHex = 0xFF594F43,
+        lightSecondaryHex = 0xFF776B5C,
+        lightBgHex = 0xFFF0EDE7,
+        lightSurfaceHex = 0xFFFCFBF8,
+        lightOutlineHex = 0xFFCFC7BC,
         darkBgHex = 0xFF161513,
-        darkSurfaceHex = 0xFF201E1B,
+        darkSurfaceHex = 0xFF211F1C,
+        darkOutlineHex = 0xFF3D3933,
         preferredMode = ThemeMode.LIGHT
     )
 }

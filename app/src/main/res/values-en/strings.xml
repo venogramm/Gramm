@@ -618,4 +618,22 @@
     <string name="field_grams">Serving (g)</string>
     <string name="scanner_permission_needed">Allow camera access to scan product barcodes, or enter the barcode manually below.</string>
     <string name="scanner_manual_hint">Manual barcode entry</string>
+
+    <!-- Post-Beta 0.1.0-beta.2: Reminders, Language & Russian Food Catalog -->
+    <string name="notif_rationale_title">Stay on track with reminders</string>
+    <string name="notif_rationale_body">Gramm can gently remind you to drink water and log meals on your schedule. You can customize or turn them off anytime in Water, Diary, or Settings.</string>
+    <string name="notif_rationale_allow">Allow notifications</string>
+    <string name="notif_rationale_not_now">Not now</string>
+    <string name="notif_manage_in_sections_hint">Water and meal reminder schedules are configured directly in their respective sections:</string>
+    <string name="notif_go_water_reminders">Water</string>
+    <string name="notif_go_meal_reminders">Meals</string>
+    <string name="notif_meal_active_count_fmt">Active for %1$d of %2$d meals</string>
+    <string name="notif_configure_schedule">Configure schedule</string>
+    <string name="notif_hide_schedule">Hide schedule</string>
+    <string name="food_filter_all">All</string>
+    <string name="food_filter_local">Gramm</string>
+    <string name="food_filter_custom">My foods</string>
+    <string name="food_filter_online">Online</string>
+    <string name="food_online_load_more">Load more online results</string>
+
 </resources>

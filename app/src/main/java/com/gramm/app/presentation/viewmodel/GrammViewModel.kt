@@ -13,6 +13,9 @@ import com.gramm.app.data.repository.GrammRepository
 import com.gramm.app.domain.calculator.*
 import com.gramm.app.domain.model.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import com.gramm.app.core.locale.AppLocaleManager
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.File
@@ -31,7 +34,7 @@ data class BarcodeLookupUiState(
     val networkError: Boolean = false
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class GrammViewModel(
     val repository: GrammRepository
 ) : ViewModel() {
@@ -131,6 +134,14 @@ class GrammViewModel(
     private val _onlineSearchError = MutableStateFlow<String?>(null)
     val onlineSearchError: StateFlow<String?> = _onlineSearchError.asStateFlow()
 
+    private val _onlineSearchPage = MutableStateFlow(1)
+    val onlineSearchPage: StateFlow<Int> = _onlineSearchPage.asStateFlow()
+
+    private val _canLoadMoreOnline = MutableStateFlow(false)
+    val canLoadMoreOnline: StateFlow<Boolean> = _canLoadMoreOnline.asStateFlow()
+
+    private var onlineSearchJob: Job? = null
+
     private val _barcodeState = MutableStateFlow(BarcodeLookupUiState())
     val barcodeState: StateFlow<BarcodeLookupUiState> = _barcodeState.asStateFlow()
 
@@ -139,11 +150,16 @@ class GrammViewModel(
 
     init {
         viewModelScope.launch {
-            allFoods.collect { foods ->
-                if (_searchQuery.value.isBlank()) {
-                    _localSearchResults.value = foods
+            combine(
+                _searchQuery.debounce(180L),
+                allFoods
+            ) { query, foods ->
+                query to foods
+            }.collectLatest { (query, foods) ->
+                _localSearchResults.value = if (query.isBlank()) {
+                    foods
                 } else {
-                    _localSearchResults.value = repository.searchLocalFoods(_searchQuery.value)
+                    repository.searchLocalFoods(query)
                 }
             }
         }
@@ -156,11 +172,33 @@ class GrammViewModel(
     fun shiftDate(deltaDays: Long) { _selectedDate.value = DateUtils.shiftDays(_selectedDate.value, deltaDays) }
     fun selectToday() { _selectedDate.value = DateUtils.todayEpochDay() }
 
+    fun selectLanguage(tag: String) {
+        val normalized = AppLocaleManager.normalizeTag(tag)
+        AppLocaleManager.applyLanguage(normalized)
+        viewModelScope.launch {
+            repository.updateAppSettings {
+                it.copy(languageTag = normalized, languageManuallySelected = true)
+            }
+        }
+    }
+
+    fun markNotificationPermissionPrompted() {
+        viewModelScope.launch {
+            repository.updateAppSettings {
+                it.copy(notificationPermissionPrompted = true)
+            }
+        }
+    }
+
+    suspend fun getFoodFiberPer100g(foodId: Long): Double? = repository.getFoodFiberPer100g(foodId)
+
     fun updateSearchQuery(q: String) {
         _searchQuery.value = q
         _onlineSearchError.value = null
-        viewModelScope.launch {
-            _localSearchResults.value = repository.searchLocalFoods(q)
+        if (q.isBlank()) {
+            _onlineSearchResults.value = emptyList()
+            _onlineSearchPage.value = 1
+            _canLoadMoreOnline.value = false
         }
     }
 
@@ -172,16 +210,24 @@ class GrammViewModel(
         viewModelScope.launch { repository.clearSearchHistory() }
     }
 
-    fun runOnlineFoodSearch() {
+    fun runOnlineFoodSearch(loadMore: Boolean = false) {
         val q = _searchQuery.value.trim()
         if (q.length < 2) return
-        viewModelScope.launch {
+        val nextPage = if (loadMore) _onlineSearchPage.value + 1 else 1
+        onlineSearchJob?.cancel()
+        onlineSearchJob = viewModelScope.launch {
             _isOnlineSearching.value = true
             _onlineSearchError.value = null
-            val res = repository.searchOnlineFoods(q)
+            val res = repository.searchOnlineFoods(q, page = nextPage)
             _isOnlineSearching.value = false
             res.onSuccess { list ->
-                _onlineSearchResults.value = list
+                _onlineSearchPage.value = nextPage
+                _canLoadMoreOnline.value = list.size >= 15
+                _onlineSearchResults.value = if (loadMore) {
+                    (_onlineSearchResults.value + list).distinctBy { it.id }
+                } else {
+                    list
+                }
             }.onFailure { err ->
                 _onlineSearchError.value = err.message ?: "Offline"
             }

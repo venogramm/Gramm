@@ -31,6 +31,8 @@ import com.gramm.app.data.local.entity.UserProfileEntity
 import com.gramm.app.domain.calculator.NutritionCalculationInput
 import com.gramm.app.domain.calculator.NutritionCalculator
 import com.gramm.app.domain.model.*
+import com.gramm.app.core.icon.AppIconVariant
+import com.gramm.app.presentation.components.GrammBrandLogo
 import com.gramm.app.presentation.components.GrammSurfaceCard
 import com.gramm.app.presentation.motion.GrammMotion
 import kotlin.math.roundToInt
@@ -41,6 +43,9 @@ private const val TOTAL_STEPS = 6
 @Composable
 fun OnboardingScreen(
     initialProfile: UserProfileEntity,
+    currentLanguageTag: String = "ru",
+    selectedIcon: AppIconVariant = AppIconVariant.GRAPHITE,
+    onSelectLanguage: (String) -> Unit = {},
     onSaveDraft: (UserProfileEntity, Int) -> Unit,
     onPauseForLater: (UserProfileEntity, Int) -> Unit,
     onComplete: (UserProfileEntity, Boolean, NutritionGoalsEntity?) -> Unit
@@ -228,26 +233,38 @@ fun OnboardingScreen(
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                             }
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "G",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
+                            GrammBrandLogo(size = 32.dp, selectedIcon = selectedIcon)
                         }
                         Text(
                             text = stringResource(R.string.onboarding_step_counter, step + 1, TOTAL_STEPS),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("ru" to "RU", "en" to "EN").forEach { (tag, label) ->
+                            val selected = currentLanguageTag.equals(tag, ignoreCase = true)
+                            Surface(
+                                onClick = { onSelectLanguage(tag) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
 
                     TextButton(

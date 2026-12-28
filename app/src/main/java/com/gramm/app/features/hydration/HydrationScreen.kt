@@ -40,6 +40,8 @@ import com.gramm.app.presentation.components.GrammSwitch
 import com.gramm.app.presentation.components.GrammTrendChart
 import com.gramm.app.presentation.motion.GrammMotion
 import com.gramm.app.presentation.theme.LocalGrammDesignTokens
+import com.gramm.app.core.locale.AppLocaleManager
+import com.gramm.app.features.settings.WaterRemindersCard
 import com.gramm.app.presentation.viewmodel.GrammViewModel
 import java.time.Instant
 import java.time.ZoneId
@@ -62,6 +64,8 @@ fun HydrationScreen(
     val entries by viewModel.waterEntries.collectAsState()
     val last7 by viewModel.waterLast7Days.collectAsState()
     val customBeverages by viewModel.customBeverages.collectAsState()
+    val settings by viewModel.appSettings.collectAsState()
+    val isRussian = AppLocaleManager.isRussianActive(settings.languageTag)
 
     var selectedBeverage by remember { mutableStateOf(BeverageType.WATER) }
     var selectedCustomBeverage by remember { mutableStateOf<CustomBeverageEntity?>(null) }
@@ -465,6 +469,15 @@ fun HydrationScreen(
                         modifier = Modifier.fillMaxWidth().height(100.dp)
                     )
                 }
+            }
+
+            // Water Reminders (relocated from Settings directly into Hydration)
+            item(key = "water_reminders_card") {
+                WaterRemindersCard(
+                    viewModel = viewModel,
+                    settings = settings,
+                    isRussian = isRussian
+                )
             }
 
             // Daily Consumption History

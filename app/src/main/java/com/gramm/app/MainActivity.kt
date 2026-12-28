@@ -1,6 +1,19 @@
 package com.gramm.app
 
 import android.os.Bundle
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.gramm.app.core.icon.AppIconVariant
+import com.gramm.app.core.locale.AppLocaleManager
+import com.gramm.app.worker.ReminderNotificationHelper
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -57,10 +70,22 @@ class MainActivity : AppCompatActivity() {
             val appSettings by viewModel.appSettings.collectAsState()
             val profile by viewModel.profile.collectAsState()
 
+            LaunchedEffect(appSettings.languageTag, appSettings.languageManuallySelected) {
+                val effectiveTag = if (appSettings.languageManuallySelected) {
+                    appSettings.languageTag
+                } else {
+                    AppLocaleManager.normalizeTag(appSettings.languageTag.ifBlank { AppLocaleManager.resolveSystemLanguageTag() })
+                }
+                AppLocaleManager.applyLanguage(effectiveTag)
+            }
+
             GrammTheme(settings = themeSettings) {
                 if (!appSettings.onboardingCompleted) {
                     OnboardingScreen(
                         initialProfile = profile,
+                        currentLanguageTag = appSettings.languageTag,
+                        selectedIcon = AppIconVariant.fromName(appSettings.selectedAppIcon),
+                        onSelectLanguage = { tag -> viewModel.selectLanguage(tag) },
                         onSaveDraft = { draft, stepIdx ->
                             viewModel.saveOnboardingDraft(draft, stepIdx)
                         },
@@ -165,6 +190,7 @@ private fun GrammMainScaffold(viewModel: GrammViewModel) {
                     viewModel = viewModel,
                     onOpenRecipes = { navController.navigate("recipes") },
                     onOpenHydration = { navController.navigate(BottomTab.HYDRATION.route) },
+                    onOpenDiary = { navController.navigate(BottomTab.DIARY.route) },
                     onOpenBody = { navController.navigate("body") },
                     onOpenIconPicker = { navController.navigate("app_icon_picker") }
                 )
@@ -234,6 +260,57 @@ private fun GrammMainScaffold(viewModel: GrammViewModel) {
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
+        )
+    }
+
+    // Unified one-time Android 13+ notification permission rationale after onboarding
+    val context = LocalContext.current
+    val appSettings by viewModel.appSettings.collectAsState()
+    var showNotifRationale by remember { mutableStateOf(false) }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.markNotificationPermissionPrompted()
+    }
+
+    LaunchedEffect(appSettings.onboardingCompleted, appSettings.notificationPermissionPrompted) {
+        if (appSettings.onboardingCompleted &&
+            !appSettings.notificationPermissionPrompted &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ReminderNotificationHelper.hasNotificationPermission(context)
+        ) {
+            delay(650)
+            showNotifRationale = true
+        }
+    }
+
+    if (showNotifRationale) {
+        AlertDialog(
+            onDismissRequest = {
+                showNotifRationale = false
+                viewModel.markNotificationPermissionPrompted()
+            },
+            title = { Text(stringResource(R.string.notif_rationale_title)) },
+            text = { Text(stringResource(R.string.notif_rationale_body)) },
+            confirmButton = {
+                Button(onClick = {
+                    showNotifRationale = false
+                    viewModel.markNotificationPermissionPrompted()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }) {
+                    Text(stringResource(R.string.notif_rationale_allow))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showNotifRationale = false
+                    viewModel.markNotificationPermissionPrompted()
+                }) {
+                    Text(stringResource(R.string.notif_rationale_not_now))
+                }
+            }
         )
     }
 }

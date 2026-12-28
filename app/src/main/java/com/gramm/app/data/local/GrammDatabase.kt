@@ -87,7 +87,7 @@ class GrammTypeConverters {
         AppSettingsEntity::class,
         ThemeSettingsEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(GrammTypeConverters::class)
@@ -259,13 +259,28 @@ abstract class GrammDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive v4 -> v5 migration (Post-Beta 0.1.0-beta.2):
+         * - Persists manual language choice & one-time notification permission prompt state
+         * - Adds composite performance indices for daily diary, water, and catalog queries
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN languageManuallySelected INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN notificationPermissionPrompted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_food_source_nameRu` ON `food` (`source`, `nameRu`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_entry_dateEpochDay_mealId` ON `meal_entry` (`dateEpochDay`, `mealId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_water_entry_dateEpochDay_createdAtEpochMs` ON `water_entry` (`dateEpochDay`, `createdAtEpochMs`)")
+            }
+        }
+
         fun create(context: Context): GrammDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 GrammDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

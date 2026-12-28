@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gramm.app.R
 import com.gramm.app.core.date.DateUtils
+import com.gramm.app.core.icon.AppIconVariant
 import com.gramm.app.domain.calculator.BodyMetricsAnalyzer
 import com.gramm.app.domain.calculator.HydrationCalculator
 import com.gramm.app.domain.calculator.HydrationLogItem
@@ -136,7 +137,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        GrammBrandLogo(size = 34.dp)
+                        GrammBrandLogo(size = 36.dp, selectedIcon = AppIconVariant.fromName(settings.selectedAppIcon))
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
@@ -270,6 +271,8 @@ fun DashboardScreen(
                     }
 
                     DashboardBlockType.MACROS -> {
+                        val fiberSummary = remember(biochem) { biochem.firstOrNull { it.definition.code == "fiber" } }
+                        val consumedFiber = (fiberSummary?.totalAmount ?: 0.0).roundToInt()
                         GrammSurfaceCard {
                             Text(stringResource(R.string.dashboard_macros), style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(12.dp))
@@ -294,6 +297,14 @@ fun DashboardScreen(
                                 currentGrams = consumedCarbs,
                                 targetGrams = goals.carbsGrams,
                                 color = tokens.carbsColor,
+                                unitLabel = unitG
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            GrammMacroBar(
+                                label = stringResource(R.string.macro_fiber),
+                                currentGrams = consumedFiber,
+                                targetGrams = goals.fiberGrams,
+                                color = tokens.fiberColor,
                                 unitLabel = unitG
                             )
                         }
@@ -353,7 +364,7 @@ fun DashboardScreen(
                     }
 
                     DashboardBlockType.MICRONUTRIENTS -> {
-                        val keyCodes = setOf("salt", "sodium", "fiber", "vit_c", "vit_d", "iron", "magnesium")
+                        val keyCodes = setOf("salt", "sodium", "vit_c", "vit_d", "iron", "magnesium")
                         val highlighted = biochem.filter { it.definition.code in keyCodes }
                         val saltAmount = saltSummary?.totalAmount
                         val saltGoal = goals.saltGoalGrams.coerceAtLeast(0.5)

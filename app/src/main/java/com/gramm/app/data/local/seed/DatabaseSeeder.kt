@@ -1,5 +1,6 @@
 package com.gramm.app.data.local.seed
 
+import com.gramm.app.core.locale.AppLocaleManager
 import com.gramm.app.data.local.GrammDatabase
 import com.gramm.app.data.local.entity.*
 import com.gramm.app.domain.model.FoodSource
@@ -21,7 +22,13 @@ object DatabaseSeeder {
         val diaryDao = db.diaryDao()
 
         if (profileDao.getAppSettingsOnce() == null) {
-            profileDao.upsertAppSettings(AppSettingsEntity())
+            profileDao.upsertAppSettings(
+                AppSettingsEntity(
+                    languageTag = AppLocaleManager.resolveSystemLanguageTag(),
+                    languageManuallySelected = false,
+                    notificationPermissionPrompted = false
+                )
+            )
         }
         if (profileDao.getThemeSettingsOnce() == null) {
             profileDao.upsertThemeSettings(ThemeSettingsEntity())
@@ -49,6 +56,7 @@ object DatabaseSeeder {
         }
         ExpandedRussianFoodsCatalog.seedExpandedCatalog(db)
         ExpandedFoodsCatalogV5.seedV5Catalog(db)
+        ExpandedRussianMarketCatalogV6.seedV6Catalog(db)
     }
 
     fun defaultMeals(): List<MealEntity> = listOf(

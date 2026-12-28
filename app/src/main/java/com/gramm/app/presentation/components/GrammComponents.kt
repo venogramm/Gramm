@@ -14,6 +14,11 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import com.gramm.app.core.icon.AppIconVariant
+import com.gramm.app.core.icon.AppIconManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -91,55 +96,39 @@ fun GrammSurfaceCard(
 }
 
 /**
- * Gramm 4.0 Meridian sculptural brand mark: opposing tapered orbital arcs + poised center dot.
+ * Gramm dynamic brand mark synced with the user's selected AppIconVariant.
+ * Uses the exact adaptive background & foreground vector drawables as a single source of truth.
  */
 @Composable
 fun GrammBrandLogo(
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
+    selectedIcon: AppIconVariant = AppIconVariant.GRAPHITE,
     accentColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    val secondaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
-    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    Canvas(modifier = modifier.size(size)) {
-        val stroke = this.size.minDimension * 0.115f
-        val pad = stroke * 1.15f
-        val arcSize = Size(this.size.width - pad * 2, this.size.height - pad * 2)
-        val topLeft = Offset(pad, pad)
-        val center = Offset(this.size.width / 2f, this.size.height / 2f)
-        val radius = arcSize.width / 2f
-
-        drawCircle(
-            color = trackColor,
-            radius = radius,
-            center = center,
-            style = Stroke(width = stroke * 0.35f)
+    val bgRes = AppIconManager.backgroundDrawableRes(selectedIcon)
+    val fgRes = AppIconManager.foregroundDrawableRes(selectedIcon)
+    val cornerRadius = (size.value * 0.28f).dp
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.50f),
+                shape = RoundedCornerShape(cornerRadius)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = bgRes),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize()
         )
-        // Upper-left meridian arc
-        drawArc(
-            color = accentColor,
-            startAngle = 170f,
-            sweepAngle = 128f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        // Lower-right opposing arc
-        drawArc(
-            color = secondaryColor,
-            startAngle = 350f,
-            sweepAngle = 128f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        // Poised center dot
-        drawCircle(
-            color = accentColor,
-            radius = stroke * 0.85f,
-            center = center
+        Image(
+            painter = painterResource(id = fgRes),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize()
         )
     }
 }
@@ -881,25 +870,35 @@ fun GrammSwitch(
         label = "gramm_switch_offset"
     )
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+
     Box(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .wrapContentWidth()
             .toggleable(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
+                interactionSource = interactionSource,
+                indication = null,
                 onValueChange = onCheckedChange
             ),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
+                .grammPressScale(interactionSource, reducedMotion = reducedMotion, pressedScale = 0.94f)
                 .width(trackWidth)
                 .height(trackHeight)
                 .clip(CircleShape)
                 .background(trackColor)
-                .border(1.5.dp, borderColor, CircleShape)
+                .border(
+                    width = if (isFocused) 2.dp else 1.5.dp,
+                    color = if (isFocused) MaterialTheme.colorScheme.primary else borderColor,
+                    shape = CircleShape
+                )
                 .padding(horizontal = horizontalPadding),
             contentAlignment = Alignment.CenterStart
         ) {

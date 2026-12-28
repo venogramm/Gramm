@@ -16,6 +16,8 @@ import com.gramm.app.domain.model.*
 import com.gramm.app.domain.search.FoodSearchMatcher
 import com.gramm.app.widget.GrammWidget
 import com.gramm.app.worker.ReminderNotificationHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -477,22 +479,32 @@ class GrammRepository(
         else foodDao.addFavorite(FavoriteFoodEntity(foodId = foodId))
     }
 
-    suspend fun searchLocalFoods(query: String): List<FoodEntity> {
+    suspend fun searchLocalFoods(query: String): List<FoodEntity> = withContext(Dispatchers.Default) {
         val all = foodDao.getAllFoodsOnce()
-        if (query.isBlank()) return all
+        if (query.isBlank()) return@withContext all
         val barcodes = foodDao.getAllBarcodesOnce().groupBy { it.foodId }
-        return all.mapNotNull { f ->
+        all.mapNotNull { f ->
             val code = barcodes[f.id]?.firstOrNull()?.barcode
             val score = FoodSearchMatcher.scoreMatch(query, f.nameRu, f.nameEn, f.brandName, code)
             if (score > 0) f to score else null
         }.sortedByDescending { it.second }.map { it.first }
     }
 
-    suspend fun searchOnlineFoods(query: String): Result<List<FoodEntity>> {
+    suspend fun searchOnlineFoods(query: String, page: Int = 1): Result<List<FoodEntity>> {
         recordSearchHistory(query)
-        val res = externalFoodSource.search(query)
+        val res = externalFoodSource.search(query, limit = 20, page = page)
         return res.map { list ->
             list.map { cacheRemoteFood(it) }
+        }
+    }
+
+    suspend fun getFoodFiberPer100g(foodId: Long): Double? {
+        val nutrients = foodDao.getNutrientsForFood(foodId)
+        val fiber = nutrients.firstOrNull { it.nutrientCode == "fiber" } ?: return null
+        return when (fiber.status) {
+            NutrientValueStatus.KNOWN -> fiber.amountPer100g
+            NutrientValueStatus.ZERO -> 0.0
+            NutrientValueStatus.UNKNOWN -> null
         }
     }
 

@@ -123,7 +123,8 @@ data class FoodBrandEntity(
         Index(value = ["category"]),
         Index(value = ["source"]),
         Index(value = ["nameRu"]),
-        Index(value = ["nameEn"])
+        Index(value = ["nameEn"]),
+        Index(value = ["source", "nameRu"])
     ]
 )
 data class FoodEntity(
@@ -257,7 +258,8 @@ data class MealEntity(
     indices = [
         Index(value = ["dateEpochDay"]),
         Index(value = ["mealId"]),
-        Index(value = ["foodId"])
+        Index(value = ["foodId"]),
+        Index(value = ["dateEpochDay", "mealId"])
     ]
 )
 data class MealEntryEntity(
@@ -324,7 +326,10 @@ data class RecipeIngredientEntity(
 
 @Entity(
     tableName = "water_entry",
-    indices = [Index(value = ["dateEpochDay"])]
+    indices = [
+        Index(value = ["dateEpochDay"]),
+        Index(value = ["dateEpochDay", "createdAtEpochMs"])
+    ]
 )
 data class WaterEntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -446,7 +451,9 @@ data class AppSettingsEntity(
     val notificationsMutedUntilEpochMs: Long = 0L,
     val dashboardBlocksOrderCsv: String = "CALORIES,MACROS,HYDRATION,MICRONUTRIENTS,RECENT_MEALS,WEIGHT_PROGRESS",
     val hiddenDashboardBlocksCsv: String = "",
-    val selectedAppIcon: String = "GRAPHITE"
+    val selectedAppIcon: String = "GRAPHITE",
+    val languageManuallySelected: Boolean = false,
+    val notificationPermissionPrompted: Boolean = false
 )
 
 @Entity(tableName = "theme_settings")

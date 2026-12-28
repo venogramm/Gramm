@@ -1,5 +1,21 @@
 # Changelog / История изменений
 
+## [0.1.0-beta.2] - 2026-12-28
+
+### Added
+- Water reminders moved into Hydration (`WaterRemindersCard`) and meal reminders moved into Diary (`MealRemindersCard`); Settings now focuses strictly on system notification permissions, diagnostics, global mute, and quick links.
+- Unified one-time Android 13+ `POST_NOTIFICATIONS` permission rationale dialog after onboarding (non-blocking on denial, never repeats, never fires blocked notifications).
+- System locale auto-detection (RU/EN with EN fallback) and pre-onboarding `RU | EN` language switcher in `OnboardingScreen` with persistent manual override.
+- Fiber (`Клетчатка` / `Fiber`) integrated into Macronutrients across Dashboard, Diary, Food Log sheet, Daily Goals settings, and Biochemical top section.
+- Russian-market offline catalog expansion (`ExpandedRussianMarketCatalogV6`, +108 everyday RF foods, zero fabricated micronutrients).
+- `OpenFoodFactsClient` upgraded to prioritize `ru.openfoodfacts.org` with `world.openfoodfacts.org` fallback, pagination, 5-minute TTL cache, and `429` rate-limit handling.
+- Non-destructive Room `MIGRATION_4_5` (DB v4 -> v5) with composite performance indices on `food`, `meal_entry`, and `water_entry`.
+
+### Fixed
+- Eliminated unwanted rectangular focus/ripple border on `GrammSwitch` while preserving `Role.Switch`, TalkBack, keyboard focus halo, and tactile press feedback.
+- Fixed color palette contrast across Light, Dark, and OLED modes (especially `Silver` in Dark/OLED and Light) via `GrammThemePaletteResolver`.
+- Bound Dashboard and Onboarding brand logo (`GrammBrandLogo`) directly to the user's selected `AppIconVariant`.
+
 All notable changes to **Gramm** are documented in this file.
 
 ## [0.1.0-beta.1] — First Public Beta (`versionCode = 6`)

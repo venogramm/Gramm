@@ -618,4 +618,22 @@
     <string name="field_grams">Порция (г)</string>
     <string name="scanner_permission_needed">Разрешите доступ к камере для сканирования штрихкодов или введите код вручную ниже.</string>
     <string name="scanner_manual_hint">Ручной ввод штрихкода</string>
+
+    <!-- Post-Beta 0.1.0-beta.2: Напоминания, язык и расширенная база РФ -->
+    <string name="notif_rationale_title">Напоминания о воде и питании</string>
+    <string name="notif_rationale_body">Gramm может ненавязчиво напоминать о воде и приёмах пищи по вашему расписанию. Настроить или отключить их можно в любой момент в разделах «Вода», «Дневник» или «Настройки».</string>
+    <string name="notif_rationale_allow">Разрешить</string>
+    <string name="notif_rationale_not_now">Не сейчас</string>
+    <string name="notif_manage_in_sections_hint">Расписание напоминаний о воде и приёмах пищи настраивается прямо в соответствующих разделах:</string>
+    <string name="notif_go_water_reminders">Вода</string>
+    <string name="notif_go_meal_reminders">Приёмы пищи</string>
+    <string name="notif_meal_active_count_fmt">Активно для %1$d из %2$d приёмов</string>
+    <string name="notif_configure_schedule">Настроить расписание</string>
+    <string name="notif_hide_schedule">Скрыть расписание</string>
+    <string name="food_filter_all">Все</string>
+    <string name="food_filter_local">База Gramm</string>
+    <string name="food_filter_custom">Мои</string>
+    <string name="food_filter_online">Онлайн</string>
+    <string name="food_online_load_more">Загрузить ещё</string>
+
 </resources>

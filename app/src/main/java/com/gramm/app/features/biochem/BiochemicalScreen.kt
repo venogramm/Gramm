@@ -34,8 +34,8 @@ fun BiochemicalScreen(viewModel: GrammViewModel) {
 
     val grouped = remember(summary) { summary.groupBy { it.definition.category } }
     val categories = listOf(
-        NutrientCategory.ELECTROLYTE to R.string.biochem_cat_electrolytes,
         NutrientCategory.MACRO to R.string.biochem_cat_macros,
+        NutrientCategory.ELECTROLYTE to R.string.biochem_cat_electrolytes,
         NutrientCategory.LIPID to R.string.biochem_cat_lipids,
         NutrientCategory.VITAMIN to R.string.biochem_cat_vitamins,
         NutrientCategory.MINERAL to R.string.biochem_cat_minerals
